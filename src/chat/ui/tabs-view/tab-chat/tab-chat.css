@@ -1,0 +1,41 @@
+/* Chat Tab Styles */
+
+/* Update chat-container to work within tab pane */
+.tab-pane #chat-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tab-pane #chat-container:empty::before {
+  content: "Plan, search, build anything";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.4;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* Scrollbar styling for chat container in tab pane */
+.tab-pane::-webkit-scrollbar {
+  width: 8px;
+}
+
+.tab-pane::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tab-pane::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background);
+  border-radius: 4px;
+}
+
+.tab-pane::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground);
+}

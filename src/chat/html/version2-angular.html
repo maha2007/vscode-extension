@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Angular Streaming Algorithm Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+
+        button {
+            padding: 10px 20px;
+            background: #0e639c;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        button:hover {
+            background: #1177bb;
+        }
+
+        button:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+
+        button.stop {
+            background: #c72e2e;
+        }
+
+        button.stop:hover {
+            background: #e63939;
+        }
+
+        .status {
+            padding: 8px 16px;
+            background: #2d2d2d;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        .messages-container {
+            background: #252526;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+            padding: 20px;
+            min-height: 500px;
+            max-height: 800px;
+            overflow-y: auto;
+        }
+
+        .message-wrapper {
+            margin-bottom: 20px;
+        }
+
+        .message-bubble {
+            background: #2d2d2d;
+            border-radius: 8px;
+            padding: 16px;
+        }
+
+        .message-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            color: #858585;
+        }
+
+        .message-role {
+            font-weight: 600;
+        }
+
+        .streaming-indicator {
+            display: inline-flex;
+            gap: 4px;
+        }
+
+        .typing-dots span {
+            width: 6px;
+            height: 6px;
+            background: #0e639c;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+
+        .typing-dots span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-dots span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% {
+                opacity: 0.3;
+            }
+            30% {
+                opacity: 1;
+            }
+        }
+
+        .message-content {
+            line-height: 1.6;
+        }
+
+        .assistant-content {
+            color: #d4d4d4;
+        }
+
+        .assistant-content h1 {
+            font-size: 24px;
+            margin: 16px 0 8px 0;
+            color: #4ec9b0;
+        }
+
+        .assistant-content h2 {
+            font-size: 20px;
+            margin: 14px 0 6px 0;
+            color: #4ec9b0;
+        }
+
+        .assistant-content h3 {
+            font-size: 18px;
+            margin: 12px 0 4px 0;
+            color: #4ec9b0;
+        }
+
+        .assistant-content p {
+            margin: 8px 0;
+        }
+
+        .assistant-content code {
+            background: #1e1e1e;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 13px;
+            color: #ce9178;
+            font-family: 'Consolas', 'Monaco', monospace;
+        }
+
+        .assistant-content pre {
+            background: #1e1e1e;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+            padding: 16px;
+            overflow-x: auto;
+            margin: 16px 0;
+        }
+
+        .assistant-content pre code {
+            background: none;
+            padding: 0;
+            color: #d4d4d4;
+        }
+
+        .assistant-content strong {
+            color: #dcdcaa;
+            font-weight: 600;
+        }
+
+        .assistant-content em {
+            color: #d4d4d4;
+            font-style: italic;
+        }
+
+        .code-block-container {
+            margin: 16px 0;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .code-block-header {
+            background: #2d2d2d;
+            padding: 8px 12px;
+            border-bottom: 1px solid #3e3e42;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .code-language {
+            font-size: 12px;
+            color: #858585;
+            text-transform: uppercase;
+        }
+
+        .monaco-container {
+            height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <button id="startBtn">Start Streaming</button>
+            <button id="stopBtn" class="stop" disabled>Stop Streaming</button>
+            <div class="status" id="status">Ready</div>
+        </div>
+
+        <div class="messages-container" id="messagesContainer">
+            <div class="messages-list" id="messagesList"></div>
+        </div>
+    </div>
+
+    <script>
+        // Sample content to stream (simulating backend response)
+        const sampleContent = `# Welcome to Streaming Test
+
+This is a **test** of streaming markdown content with code blocks.
+
+Here's some regular text that will stream character by character.
+
+## Code Example
+
+Let's see a TypeScript example:
+
+\`\`\`typescript
+interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+function greetUser(user: User): string {
+  return \`Hello, \${user.name}!\`;
+}
+
+const user: User = {
+  id: 1,
+  name: "John",
+  email: "john@example.com"
+};
+
+console.log(greetUser(user));
+\`\`\`
+
+After the code block, we continue with more text.
+
+Here's a Python example:
+
+\`\`\`python
+def calculate_sum(numbers):
+    total = 0
+    for num in numbers:
+        total += num
+    return total
+
+result = calculate_sum([1, 2, 3, 4, 5])
+print(f"Sum: {result}")
+\`\`\`
+
+And finally, some JavaScript:
+
+\`\`\`javascript
+const data = {
+  users: [
+    { id: 1, name: "Alice" },
+    { id: 2, name: "Bob" }
+  ]
+};
+
+data.users.forEach(user => {
+  console.log(\`User: \${user.name}\`);
+});
+\`\`\`
+
+That's the end of our test content!`;
+
+        // Angular-style streaming state
+        let isStreaming = false;
+        let streamController = null;
+        let currentMessage = null;
+        let chunkCount = 0;
+        let lastProcessTime = 0;
+        let processedContent = null;
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const status = document.getElementById('status');
+        const messagesList = document.getElementById('messagesList');
+        const messagesContainer = document.getElementById('messagesContainer');
+
+        // Configure marked (like Angular does)
+        if (typeof marked !== 'undefined') {
+            marked.setOptions({
+                breaks: true,
+                gfm: true,
+                pedantic: false,
+            });
+        }
+
+        // Simulate backend streaming (like Angular's fetch with ReadableStream)
+        async function* simulateBackendStream(content) {
+            // Simulate character-by-character streaming
+            for (let i = 0; i < content.length; i++) {
+                await new Promise(resolve => setTimeout(resolve, 10)); // 10ms per character
+                yield content[i];
+            }
+        }
+
+        // Angular's processStreamingChunk logic
+        function processStreamingChunk(message, chunk) {
+            const currentContent = message.content;
+
+            // Count code block markers to determine if we're inside a code block
+            const codeBlockMarkers = (currentContent.match(/```/g) || []).length;
+            const isInCodeBlock = codeBlockMarkers % 2 === 1;
+
+            // Apply appropriate processing based on context (Angular's logic)
+            if (isInCodeBlock) {
+                // We're inside a code block - apply minimal processing
+                applyCodeBlockProcessing(message);
+            } else {
+                // We're in regular text - apply full markdown processing
+                applyRealTimeMarkdownProcessing(message);
+            }
+        }
+
+        // Angular's applyRealTimeMarkdownProcessing
+        function applyRealTimeMarkdownProcessing(message) {
+            if (!message.content) return;
+
+            try {
+                // Use marked for real-time processing (like Angular)
+                let htmlContent;
+                if (typeof marked.parse === 'function') {
+                    htmlContent = marked.parse(message.content);
+                } else if (typeof marked === 'function') {
+                    htmlContent = marked(message.content);
+                } else {
+                    throw new Error('Marked library not properly loaded');
+                }
+
+                // Store processed content for display
+                processedContent = htmlContent;
+                updateMessageDisplay(message);
+            } catch (error) {
+                console.warn('Error in real-time markdown processing:', error);
+                // Fallback to basic processing (Angular's fallback)
+                const fallbackHtml = message.content
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                    .replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>')
+                    .replace(/\n/g, '<br>');
+
+                processedContent = fallbackHtml;
+                updateMessageDisplay(message);
+            }
+        }
+
+        // Angular's applyCodeBlockProcessing
+        function applyCodeBlockProcessing(message) {
+            if (!message.content) return;
+
+            try {
+                // Use marked even for partial code blocks - it handles incomplete markdown gracefully
+                let htmlContent;
+                if (typeof marked.parse === 'function') {
+                    htmlContent = marked.parse(message.content);
+                } else if (typeof marked === 'function') {
+                    htmlContent = marked(message.content);
+                } else {
+                    throw new Error('Marked library not properly loaded');
+                }
+
+                processedContent = htmlContent;
+                updateMessageDisplay(message);
+            } catch (error) {
+                console.warn('Error in code block processing:', error);
+                // Fallback to basic escaping for code blocks
+                const fallbackHtml = message.content
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/\n/g, '<br>');
+
+                processedContent = fallbackHtml;
+                updateMessageDisplay(message);
+            }
+        }
+
+        // Angular's applyFinalMarkdownProcessing
+        function applyFinalMarkdownProcessing(message) {
+            // Apply full markdown processing
+            try {
+                let htmlContent;
+                if (typeof marked.parse === 'function') {
+                    htmlContent = marked.parse(message.content);
+                } else if (typeof marked === 'function') {
+                    htmlContent = marked(message.content);
+                } else {
+                    throw new Error('Marked library not properly loaded');
+                }
+
+                processedContent = htmlContent;
+                updateMessageDisplay(message);
+            } catch (error) {
+                console.error('Error processing markdown:', error);
+                processedContent = message.content.replace(/\n/g, '<br>');
+                updateMessageDisplay(message);
+            }
+        }
+
+        function updateMessageDisplay(message) {
+            if (!currentMessage || !currentMessage.element) return;
+
+            const contentDiv = currentMessage.element.querySelector('.assistant-content');
+            if (contentDiv && processedContent) {
+                contentDiv.innerHTML = processedContent;
+            }
+
+            // Scroll to bottom (like Angular)
+            scrollToBottom();
+        }
+
+        function scrollToBottom() {
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Angular's streamFromBackend logic
+        async function streamFromBackend(content) {
+            // Initialize streaming state (Angular's approach)
+            chunkCount = 0;
+            lastProcessTime = 0;
+
+            // Create message object (like Angular's ChatMessage)
+            currentMessage = {
+                id: Date.now().toString(),
+                content: '',
+                role: 'assistant',
+                timestamp: new Date(),
+                isStreaming: true,
+                streamingComplete: false,
+                element: null
+            };
+
+            // Create message element
+            const messageWrapper = document.createElement('div');
+            messageWrapper.className = 'message-wrapper assistant-message';
+            messageWrapper.innerHTML = `
+                <div class="message-bubble">
+                    <div class="message-header">
+                        <span class="message-role">◆ Assistant</span>
+                        <span class="message-time">${new Date().toLocaleTimeString()}</span>
+                        <span class="streaming-indicator">
+                            <span></span>
+                            <span></span>
+                            <span></span>
+                        </span>
+                    </div>
+                    <div class="message-content">
+                        <div class="assistant-content"></div>
+                    </div>
+                </div>
+            `;
+
+            messagesList.appendChild(messageWrapper);
+            currentMessage.element = messageWrapper;
+
+            try {
+                // Simulate fetch with ReadableStream (Angular's approach)
+                const stream = simulateBackendStream(content);
+                const decoder = { decode: (chunk) => chunk }; // Simple decoder for our simulation
+
+                for await (const chunk of stream) {
+                    if (!isStreaming) break;
+
+                    chunkCount++;
+
+                    // Add chunk to message content (Angular's approach)
+                    currentMessage.content += chunk;
+
+                    // Apply real-time processing (throttled for performance) - Angular's logic
+                    const now = Date.now();
+                    if (now - lastProcessTime > 100 || chunkCount % 5 === 0) {
+                        // Process every 100ms or every 5 chunks (Angular's throttling)
+                        processStreamingChunk(currentMessage, chunk);
+                        lastProcessTime = now;
+                    }
+
+                    // Scroll to bottom to show new content (less frequently during streaming)
+                    if (chunk.includes('\n') || chunk.length > 50) {
+                        scrollToBottom();
+                    }
+                }
+
+                // Final processing when streaming is complete (Angular's approach)
+                applyFinalMarkdownProcessing(currentMessage);
+
+                // Mark as complete
+                currentMessage.isStreaming = false;
+                currentMessage.streamingComplete = true;
+
+                // Remove streaming indicator
+                const indicator = messageWrapper.querySelector('.streaming-indicator');
+                if (indicator) {
+                    indicator.remove();
+                }
+
+                status.textContent = 'Streaming complete';
+            } catch (error) {
+                console.error('Error streaming from backend:', error);
+                status.textContent = 'Error: ' + error.message;
+            }
+        }
+
+        function startStreaming() {
+            if (isStreaming) return;
+
+            isStreaming = true;
+            startBtn.disabled = true;
+            stopBtn.disabled = false;
+            status.textContent = 'Streaming...';
+            messagesList.innerHTML = '';
+
+            // Start streaming (Angular's approach)
+            streamFromBackend(sampleContent).then(() => {
+                isStreaming = false;
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+            });
+        }
+
+        function stopStreaming() {
+            if (!isStreaming) return;
+
+            isStreaming = false;
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+
+            if (currentMessage) {
+                currentMessage.isStreaming = false;
+                const indicator = currentMessage.element?.querySelector('.streaming-indicator');
+                if (indicator) {
+                    indicator.remove();
+                }
+                // Apply final processing
+                applyFinalMarkdownProcessing(currentMessage);
+            }
+
+            status.textContent = `Stopped at ${currentMessage?.content.length || 0} characters`;
+        }
+
+        startBtn.addEventListener('click', startStreaming);
+        stopBtn.addEventListener('click', stopStreaming);
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,57 @@
+<div class="tab-pane" id="simulation-tab">
+    <div class="simulation-app">
+        <header class="simulation-header">
+            <div class="simulation-brand">
+                <div class="simulation-brand-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <polyline points="4 17 10 11 4 5"></polyline>
+                        <line x1="12" y1="19" x2="20" y2="19"></line>
+                    </svg>
+                </div>
+                <span class="simulation-brand-name">StreamView</span>
+            </div>
+
+            <div class="simulation-controls">
+                <div class="simulation-status-badge">
+                    <span class="simulation-status-dot" id="simulationStatusDot"></span>
+                    <span id="simulationStatusText">Ready</span>
+                </div>
+                <button class="simulation-btn simulation-btn-start" id="simulationStartBtn">
+                    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                        <polygon points="5 3 19 12 5 21 5 3" />
+                    </svg>
+                    Start
+                </button>
+                <button class="simulation-btn simulation-btn-stop" id="simulationStopBtn" disabled>
+                    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                        <rect x="6" y="6" width="12" height="12" rx="1" />
+                    </svg>
+                    Stop
+                </button>
+            </div>
+        </header>
+
+        <main class="simulation-main">
+            <div class="simulation-output-wrapper">
+                <div class="simulation-output-header">
+                    <span class="simulation-output-title">Response</span>
+                    <span class="simulation-char-count"><span id="simulationCharCount">0</span> / <span id="simulationTotalChars">0</span></span>
+                </div>
+                <div class="simulation-output-body">
+                    <div id="simulationMessageContent">
+                        <div class="simulation-empty-state">
+                            <svg class="simulation-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                            </svg>
+                            <span class="simulation-empty-text">Click Start to begin streaming</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="simulation-progress-track">
+                    <div class="simulation-progress-fill" id="simulationProgressFill"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+

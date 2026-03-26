@@ -1,0 +1,898 @@
+import * as vscode from "vscode";
+import { aiService } from "./aiService";
+
+export class ChatViewProvider implements vscode.WebviewViewProvider {
+  private view?: vscode.WebviewView;
+  private conversationHistory: Array<{ role: string; content: string }> = [];
+  private currentMode: "agent" | "plan" | "ask" = "agent";
+
+  constructor(private readonly extensionUri: vscode.Uri) {}
+
+  public resolveWebviewView(
+    webviewView: vscode.WebviewView,
+    context: vscode.WebviewViewResolveContext,
+    token: vscode.CancellationToken
+  ) {
+    this.view = webviewView;
+
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [this.extensionUri],
+    };
+
+    webviewView.webview.html = this.getHtmlForWebview(webviewView.webview);
+
+    // Send initial model info
+    this.sendModelInfo();
+
+    // Handle messages from the webview
+    webviewView.webview.onDidReceiveMessage(async (message) => {
+      switch (message.type) {
+        case "sendMessage":
+          await this.handleUserMessage(message.text);
+          break;
+        case "clearChat":
+          this.conversationHistory = [];
+          this.view?.webview.postMessage({ type: "clearChat" });
+          break;
+        case "insertCode":
+          await this.insertCodeInEditor(message.code);
+          break;
+        case "getModelInfo":
+          this.sendModelInfo();
+          break;
+        case "setMode":
+          this.currentMode = message.mode;
+          break;
+      }
+    });
+  }
+
+  private async handleUserMessage(userMessage: string) {
+    if (!userMessage.trim()) {
+      return;
+    }
+
+    // Add user message to conversation
+    this.conversationHistory.push({
+      role: "user",
+      content: userMessage,
+    });
+
+    // Send user message to webview
+    this.view?.webview.postMessage({
+      type: "userMessage",
+      text: userMessage,
+    });
+
+    // Get context from active editor if available
+    const editor = vscode.window.activeTextEditor;
+    let contextMessage = userMessage;
+
+    if (editor) {
+      const selection = editor.selection;
+      const selectedText = editor.document.getText(selection);
+      const languageId = editor.document.languageId;
+
+      if (selectedText) {
+        contextMessage = `File: ${editor.document.fileName}\nLanguage: ${languageId}\nSelected code:\n\`\`\`${languageId}\n${selectedText}\n\`\`\`\n\nQuestion: ${userMessage}`;
+        this.conversationHistory[this.conversationHistory.length - 1].content =
+          contextMessage;
+      } else {
+        // Include some file context
+        const position = editor.selection.active;
+        const linesBefore = Math.max(0, position.line - 10);
+        const linesAfter = Math.min(
+          editor.document.lineCount - 1,
+          position.line + 10
+        );
+        const contextRange = new vscode.Range(
+          new vscode.Position(linesBefore, 0),
+          new vscode.Position(
+            linesAfter,
+            editor.document.lineAt(linesAfter).text.length
+          )
+        );
+        const context = editor.document.getText(contextRange);
+
+        contextMessage = `File: ${editor.document.fileName}\nLanguage: ${languageId}\nContext around cursor:\n\`\`\`${languageId}\n${context}\n\`\`\`\n\nQuestion: ${userMessage}`;
+        this.conversationHistory[this.conversationHistory.length - 1].content =
+          contextMessage;
+      }
+    }
+
+    try {
+      // Start streaming response
+      this.view?.webview.postMessage({
+        type: "aiMessageStart",
+      });
+
+      let fullResponse = "";
+
+      // Add system message if this is the first message
+      const systemMessages = {
+        agent:
+          "You are an expert programming assistant with autonomous capabilities. You can plan, search, and execute complex tasks. Provide clear, accurate, and helpful responses. When showing code, use proper markdown formatting with code blocks.",
+        plan: "You are a planning assistant. Help break down complex coding tasks into actionable steps. Analyze requirements, suggest architecture, and create detailed implementation plans without executing the code.",
+        ask: "You are a helpful programming Q&A assistant. Answer questions clearly and concisely. Provide explanations, examples, and best practices. When showing code, use proper markdown formatting with code blocks.",
+      };
+
+      const messages =
+        this.conversationHistory.length === 1
+          ? [
+              {
+                role: "system",
+                content: systemMessages[this.currentMode],
+              },
+              ...this.conversationHistory,
+            ]
+          : this.conversationHistory;
+
+      await aiService.streamChatResponse(messages, (token: string) => {
+        fullResponse += token;
+        this.view?.webview.postMessage({
+          type: "aiMessageToken",
+          token: token,
+        });
+      });
+
+      // Add AI response to conversation history
+      this.conversationHistory.push({
+        role: "assistant",
+        content: fullResponse,
+      });
+
+      this.view?.webview.postMessage({
+        type: "aiMessageEnd",
+      });
+    } catch (error: any) {
+      this.view?.webview.postMessage({
+        type: "error",
+        text: error.message || "An error occurred",
+      });
+
+      // Remove the failed user message from history
+      this.conversationHistory.pop();
+    }
+  }
+
+  private async insertCodeInEditor(code: string) {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      vscode.window.showErrorMessage("No active editor");
+      return;
+    }
+
+    await editor.edit((editBuilder) => {
+      editBuilder.replace(editor.selection, code);
+    });
+  }
+
+  private sendModelInfo() {
+    const config = vscode.workspace.getConfiguration("aiAssistant");
+    const provider = config.get<string>("provider") || "openai";
+    const model =
+      provider === "claude"
+        ? config.get<string>("claudeModel") || "claude-sonnet-4-5"
+        : config.get<string>("openaiModel") || "gpt-4o-mini";
+
+    this.view?.webview.postMessage({
+      type: "modelInfo",
+      provider,
+      model,
+    });
+  }
+
+  private getHtmlForWebview(webview: vscode.Webview): string {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chat</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--vscode-font-family);
+            font-size: 13px;
+            color: var(--vscode-foreground);
+            background-color: #0d0d0d;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            padding: 12px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: #0d0d0d;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .mode-selector {
+            position: relative;
+            display: inline-block;
+        }
+
+        .mode-button {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            background-color: #1a1a1a;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            color: var(--vscode-foreground);
+            height: 24px;
+            width: 95px;
+            justify-content: flex-start;
+        }
+        
+        #mode-text {
+            flex: 1;
+            text-align: left;
+            white-space: nowrap;
+        }
+
+        .mode-button:hover {
+            background-color: #252525;
+        }
+
+        .mode-icon {
+            font-size: 13px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .mode-dropdown {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            margin-top: 4px;
+            background-color: #000000;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 8px;
+            min-width: 200px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            overflow: hidden;
+        }
+
+        .mode-dropdown.show {
+            display: block;
+        }
+
+        .mode-option {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 4px 14px;
+            cursor: pointer;
+            transition: background-color 0.15s;
+            border: none;
+            background: transparent;
+            width: 100%;
+            text-align: left;
+            color: var(--vscode-foreground);
+            font-size: 12px;
+            font-family: var(--vscode-font-family);
+        }
+
+        .mode-option:hover {
+            background-color: #1a1a1a;
+        }
+
+        .mode-option.selected {
+            background-color: #1a1a1a;
+        }
+
+        .mode-option-icon {
+            font-size: 16px;
+            line-height: 1;
+            width: 20px;
+            text-align: center;
+        }
+
+        .mode-option-text {
+            flex: 1;
+        }
+
+        .mode-option-check {
+            font-size: 14px;
+            opacity: 0;
+        }
+
+        .mode-option.selected .mode-option-check {
+            opacity: 1;
+        }
+
+        /* Mode-specific colors */
+        .mode-option[data-mode="agent"]:hover,
+        .mode-option[data-mode="agent"].selected {
+            color: #00d4ff;
+        }
+
+        .mode-option[data-mode="plan"]:hover,
+        .mode-option[data-mode="plan"].selected {
+            color: #ff8800;
+        }
+
+        .mode-option[data-mode="ask"]:hover,
+        .mode-option[data-mode="ask"].selected {
+            color: #00ff88;
+        }
+
+        /* Keep colors on the main button for selected mode */
+        .mode-button[data-mode="agent"] {
+            color: #00d4ff;
+        }
+
+        .mode-button[data-mode="plan"] {
+            color: #ff8800;
+        }
+
+        .mode-button[data-mode="ask"] {
+            color: #00ff88;
+        }
+
+        .dropdown-arrow {
+            font-size: 14px;
+            opacity: 0.6;
+            color: var(--vscode-foreground) !important;
+            display: inline-block;
+            margin-left: auto;
+            flex-shrink: 0;
+            line-height: 1;
+            vertical-align: middle;
+            transform: translateY(-1px);
+        }
+
+        .model-name {
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
+            opacity: 0.8;
+        }
+
+        .clear-button {
+            padding: 4px 10px;
+            font-size: 11px;
+            background-color: transparent;
+            border: 1px solid var(--vscode-input-border);
+            border-radius: 4px;
+            color: var(--vscode-foreground);
+            cursor: pointer;
+        }
+
+        .clear-button:hover {
+            background-color: var(--vscode-list-hoverBackground);
+        }
+
+        #chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        #chat-container:empty::before {
+            content: 'Plan, search, build anything';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: var(--vscode-descriptionForeground);
+            opacity: 0.4;
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        .message {
+            padding: 0;
+            max-width: 100%;
+            word-wrap: break-word;
+            line-height: 1.6;
+        }
+
+        .user-message {
+            color: var(--vscode-foreground);
+            font-size: 13px;
+            margin-bottom: 12px;
+        }
+
+        .ai-message {
+            color: var(--vscode-editor-foreground);
+            font-size: 13px;
+        }
+
+        .ai-message pre {
+            background-color: #1a1a1a;
+            padding: 12px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 12px 0;
+            position: relative;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .ai-message code {
+            font-family: var(--vscode-editor-font-family);
+            font-size: 12px;
+        }
+
+        .ai-message p {
+            margin: 10px 0;
+        }
+
+        .ai-message p:first-child {
+            margin-top: 0;
+        }
+
+        .code-block-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background-color: #1a1a1a;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            margin: -12px -12px 12px -12px;
+            border-radius: 6px 6px 0 0;
+        }
+
+        .code-language {
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground);
+            text-transform: uppercase;
+            font-weight: 500;
+        }
+
+        .insert-button {
+            background-color: transparent;
+            color: var(--vscode-foreground);
+            border: 1px solid var(--vscode-input-border);
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+            transition: all 0.2s;
+        }
+
+        .insert-button:hover {
+            background-color: var(--vscode-button-background);
+            color: var(--vscode-button-foreground);
+            border-color: var(--vscode-button-background);
+        }
+
+        #input-container {
+            padding: 16px;
+            background-color: #0d0d0d;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+        }
+
+        #input-wrapper {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            background-color: var(--vscode-input-background);
+            border: 1px solid var(--vscode-input-border);
+            border-radius: 8px;
+            padding: 8px 12px;
+            transition: border-color 0.2s;
+        }
+
+        #input-wrapper:focus-within {
+            border-color: var(--vscode-focusBorder);
+        }
+
+        #message-input {
+            flex: 1;
+            background-color: transparent;
+            color: var(--vscode-input-foreground);
+            border: none;
+            outline: none;
+            padding: 4px 0;
+            font-family: var(--vscode-font-family);
+            font-size: 13px;
+            resize: none;
+            min-height: 24px;
+            max-height: 120px;
+            line-height: 1.5;
+        }
+
+        #message-input::placeholder {
+            color: var(--vscode-input-placeholderForeground);
+            opacity: 0.6;
+        }
+
+        #send-button {
+            background-color: var(--vscode-button-background);
+            color: var(--vscode-button-foreground);
+            border: none;
+            border-radius: 4px;
+            padding: 4px 8px;
+            cursor: pointer;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            min-width: 28px;
+            min-height: 28px;
+        }
+
+        #send-button:hover:not(:disabled) {
+            background-color: var(--vscode-button-hoverBackground);
+        }
+
+        #send-button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            background-color: var(--vscode-input-background);
+            color: var(--vscode-descriptionForeground);
+        }
+
+        .error-message {
+            background-color: var(--vscode-inputValidation-errorBackground);
+            border-left: 3px solid var(--vscode-inputValidation-errorBorder);
+            color: var(--vscode-errorForeground);
+            padding: 12px;
+            border-radius: 4px;
+            margin: 12px 0;
+            font-size: 12px;
+        }
+
+        .typing-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 0;
+        }
+
+        .typing-indicator span {
+            height: 6px;
+            width: 6px;
+            background-color: var(--vscode-foreground);
+            border-radius: 50%;
+            opacity: 0.3;
+            animation: typing 1.4s infinite;
+        }
+
+        .typing-indicator span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .typing-indicator span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        @keyframes typing {
+            0%, 60%, 100% {
+                opacity: 0.3;
+            }
+            30% {
+                opacity: 0.8;
+            }
+        }
+
+        /* Scrollbar styling */
+        #chat-container::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #chat-container::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        #chat-container::-webkit-scrollbar-thumb {
+            background: var(--vscode-scrollbarSlider-background);
+            border-radius: 4px;
+        }
+
+        #chat-container::-webkit-scrollbar-thumb:hover {
+            background: var(--vscode-scrollbarSlider-hoverBackground);
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <div class="mode-selector">
+                <button class="mode-button" data-mode="agent" onclick="toggleDropdown()" id="mode-button">
+                    <span class="mode-icon" id="mode-icon">∞</span>
+                    <span id="mode-text">Agent</span>
+                    <span class="dropdown-arrow">⌄</span>
+                </button>
+                <div class="mode-dropdown" id="mode-dropdown">
+                    <button class="mode-option selected" data-mode="agent" onclick="selectMode('agent')">
+                        <span class="mode-option-icon">∞</span>
+                        <span class="mode-option-text">Agent</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                    <button class="mode-option" data-mode="plan" onclick="selectMode('plan')">
+                        <span class="mode-option-icon">≡</span>
+                        <span class="mode-option-text">Plan</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                    <button class="mode-option" data-mode="ask" onclick="selectMode('ask')">
+                        <span class="mode-option-icon">◯</span>
+                        <span class="mode-option-text">Ask</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                </div>
+            </div>
+            <span class="model-name" id="model-display">Loading...</span>
+        </div>
+        <button class="clear-button" onclick="clearChat()">Clear</button>
+    </div>
+    <div id="chat-container"></div>
+    <div id="input-container">
+        <div id="input-wrapper">
+            <textarea id="message-input" placeholder="Plan, search, build anything..." rows="1"></textarea>
+            <button id="send-button" onclick="sendMessage()" title="Send message">↑</button>
+        </div>
+    </div>
+
+    <script>
+        const vscode = acquireVsCodeApi();
+        const chatContainer = document.getElementById('chat-container');
+        const messageInput = document.getElementById('message-input');
+        const sendButton = document.getElementById('send-button');
+        const modelDisplay = document.getElementById('model-display');
+        const modeDropdown = document.getElementById('mode-dropdown');
+        const modeIcon = document.getElementById('mode-icon');
+        const modeText = document.getElementById('mode-text');
+        let currentAiMessage = null;
+        
+        // Request initial model info
+        vscode.postMessage({ type: 'getModelInfo' });
+
+        // Toggle dropdown
+        function toggleDropdown() {
+            modeDropdown.classList.toggle('show');
+        }
+
+        // Close dropdown when clicking outside
+        document.addEventListener('click', function(event) {
+            if (!event.target.closest('.mode-selector')) {
+                modeDropdown.classList.remove('show');
+            }
+        });
+
+        // Select mode
+        function selectMode(mode) {
+            // Update selected state
+            document.querySelectorAll('.mode-option').forEach(option => {
+                option.classList.remove('selected');
+            });
+            document.querySelector(\`.mode-option[data-mode="\${mode}"]\`).classList.add('selected');
+            
+            // Update button display
+            const icons = {
+                agent: '∞',
+                plan: '≡',
+                ask: '◯'
+            };
+            const labels = {
+                agent: 'Agent',
+                plan: 'Plan',
+                ask: 'Ask'
+            };
+            
+            const modeButton = document.getElementById('mode-button');
+            modeButton.setAttribute('data-mode', mode);
+            
+            modeIcon.textContent = icons[mode] || '∞';
+            modeText.textContent = labels[mode] || 'Agent';
+            
+            // Update placeholder based on mode
+            const placeholders = {
+                agent: 'Plan, search, build anything...',
+                plan: 'What would you like to plan?',
+                ask: 'Ask me anything about coding...'
+            };
+            messageInput.placeholder = placeholders[mode] || 'Type a message...';
+            
+            // Close dropdown
+            modeDropdown.classList.remove('show');
+            
+            // Notify extension about mode change
+            vscode.postMessage({
+                type: 'setMode',
+                mode: mode
+            });
+        }
+
+        // Auto-resize textarea
+        messageInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+            
+            // Enable/disable send button based on content
+            sendButton.disabled = !this.value.trim();
+        });
+
+        // Send on Enter (Shift+Enter for new line)
+        messageInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            vscode.postMessage({
+                type: 'sendMessage',
+                text: text
+            });
+
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+            sendButton.disabled = true;
+        }
+        
+        // Initialize send button state
+        sendButton.disabled = true;
+
+        function clearChat() {
+            vscode.postMessage({ type: 'clearChat' });
+        }
+
+        function insertCode(code) {
+            vscode.postMessage({
+                type: 'insertCode',
+                code: code
+            });
+        }
+
+        function addMessage(text, isUser) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = isUser ? 'message user-message' : 'message ai-message';
+            
+            if (isUser) {
+                messageDiv.textContent = text;
+            } else {
+                messageDiv.innerHTML = formatMarkdown(text);
+                addInsertButtons(messageDiv);
+            }
+            
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            return messageDiv;
+        }
+
+        function formatMarkdown(text) {
+            // Simple markdown formatting - use data attributes instead of inline onclick
+            text = text.replace(/\`\`\`(\\w+)?\\n([\\s\\S]*?)\`\`\`/g, (match, lang, code) => {
+                lang = lang || 'code';
+                return '<pre data-code="' + escapeHtml(code.trim()) + '"><div class="code-block-header"><span class="code-language">' + lang + '</span><button class="insert-button">Insert</button></div><code class="language-' + lang + '">' + escapeHtml(code.trim()) + '</code></pre>';
+            });
+            
+            text = text.replace(/\`([^\`]+)\`/g, '<code style="background-color: #1a1a1a; padding: 2px 6px; border-radius: 3px; font-size: 12px;">$1</code>');
+            text = text.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+            text = text.replace(/\\*([^*]+)\\*/g, '<em>$1</em>');
+            text = text.replace(/\\n\\n/g, '</p><p>');
+            
+            return '<p>' + text + '</p>';
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function addInsertButtons(messageDiv) {
+            // Add click handlers to insert buttons using event delegation
+            const buttons = messageDiv.querySelectorAll('.insert-button');
+            buttons.forEach(button => {
+                button.addEventListener('click', function() {
+                    const pre = this.closest('pre');
+                    const code = pre.querySelector('code');
+                    if (code) {
+                        insertCode(code.textContent);
+                    }
+                });
+            });
+        }
+
+        // Handle messages from extension
+        window.addEventListener('message', event => {
+            const message = event.data;
+            
+            switch (message.type) {
+                case 'userMessage':
+                    addMessage(message.text, true);
+                    break;
+                    
+                case 'aiMessageStart':
+                    const typingDiv = document.createElement('div');
+                    typingDiv.className = 'typing-indicator';
+                    typingDiv.innerHTML = '<span></span><span></span><span></span>';
+                    chatContainer.appendChild(typingDiv);
+                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                    
+                    currentAiMessage = {
+                        text: '',
+                        element: typingDiv
+                    };
+                    break;
+                    
+                case 'aiMessageToken':
+                    if (currentAiMessage) {
+                        currentAiMessage.text += message.token;
+                        
+                        // Replace typing indicator with actual message
+                        if (currentAiMessage.element.className === 'typing-indicator') {
+                            const messageDiv = document.createElement('div');
+                            messageDiv.className = 'message ai-message';
+                            currentAiMessage.element.replaceWith(messageDiv);
+                            currentAiMessage.element = messageDiv;
+                        }
+                        
+                        currentAiMessage.element.innerHTML = formatMarkdown(currentAiMessage.text);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                    }
+                    break;
+                    
+                case 'aiMessageEnd':
+                    if (currentAiMessage) {
+                        addInsertButtons(currentAiMessage.element);
+                        currentAiMessage = null;
+                    }
+                    // Only enable if there's text in input
+                    sendButton.disabled = !messageInput.value.trim();
+                    break;
+                    
+                case 'error':
+                    const errorDiv = document.createElement('div');
+                    errorDiv.className = 'error-message';
+                    errorDiv.textContent = 'Error: ' + message.text;
+                    chatContainer.appendChild(errorDiv);
+                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                    // Only enable if there's text in input
+                    sendButton.disabled = !messageInput.value.trim();
+                    currentAiMessage = null;
+                    break;
+                    
+                case 'clearChat':
+                    chatContainer.innerHTML = '';
+                    currentAiMessage = null;
+                    break;
+                    
+                case 'modelInfo':
+                    if (modelDisplay && message.provider && message.model) {
+                        const providerLabel = message.provider === 'claude' ? 'Claude' : 'OpenAI';
+                        modelDisplay.textContent = \`\${providerLabel}: \${message.model}\`;
+                    }
+                    break;
+            }
+        });
+    </script>
+</body>
+</html>`;
+  }
+}

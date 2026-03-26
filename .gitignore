@@ -1,0 +1,45 @@
+node_modules
+out
+*.vsix
+.vscode-test
+.env
+
+backend-*/
+frontend-*/
+
+logs/
+# Codex auto-ignore: large files (>=95MB)
+Threshold: 95MB (generated)
+*.7z
+*.cer
+*.crt
+*.db
+*.h5
+*.key
+*.log
+*.pem
+*.pkl
+*.pt
+*.pth
+*.rar
+*.sqlite*
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+.DS_Store
+.dart_tool/
+.env.*
+.flutter-plugins/
+.idea/
+.next/
+.pub-cache/
+.vscode/
+android/.gradle/
+build/
+coverage/
+dist/
+ios/Pods/
+node_modules/
+out/
+# Large files to ignore (exact paths)

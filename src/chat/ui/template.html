@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chat</title>
+    <style>
+        {{STYLES}}
+        {{TAB_CHAT_CSS}}
+        {{TAB_AGENT_CSS}}
+        {{TAB_SIMULATION_CSS}}
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <div class="header-left">
+            <div class="mode-selector">
+                <button class="mode-button" data-mode="agent" onclick="toggleDropdown()" id="mode-button">
+                    <span class="mode-icon" id="mode-icon">∞</span>
+                    <span id="mode-text">Agent</span>
+                    <span class="dropdown-arrow">
+                        <svg width="12" height="12" viewBox="0 0 12 12">
+                        <path d="M2 4 L6 8 L10 4" stroke="white" fill="none" stroke-width="1" />
+                        </svg>
+                </span>
+                </button>
+                <div class="mode-dropdown" id="mode-dropdown">
+                    <button class="mode-option selected" data-mode="agent" onclick="selectMode('agent')">
+                        <span class="mode-option-icon">∞</span>
+                        <span class="mode-option-text">Agent</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                    <button class="mode-option" data-mode="plan" onclick="selectMode('plan')">
+                        <span class="mode-option-icon">≡</span>
+                        <span class="mode-option-text">Plan</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                    <button class="mode-option" data-mode="ask" onclick="selectMode('ask')">
+                        <span class="mode-option-icon">◯</span>
+                        <span class="mode-option-text">Ask</span>
+                        <span class="mode-option-check">✓</span>
+                    </button>
+                </div>
+            </div>
+            <div class="provider-selector">
+                <button class="provider-button" onclick="toggleProviderDropdown()" id="provider-button">
+                    <span id="provider-text">OpenAI</span>
+                    <svg width="12" height="12" viewBox="0 0 12 12">
+                        <path d="M2 4 L6 8 L10 4" stroke="#888" fill="none" stroke-width="1" />
+                    </svg>
+                </button>
+                <div class="provider-dropdown" id="provider-dropdown">
+                    <button class="provider-option selected" data-provider="openai" onclick="selectProvider('openai')">
+                        <span class="provider-option-text">OpenAI</span>
+                        <span class="provider-option-check">✓</span>
+                    </button>
+                    <button class="provider-option" data-provider="claude" onclick="selectProvider('claude')">
+                        <span class="provider-option-text">Claude</span>
+                        <span class="provider-option-check">✓</span>
+                    </button>
+                    <button class="provider-option" data-provider="gemini" onclick="selectProvider('gemini')">
+                        <span class="provider-option-text">Gemini</span>
+                        <span class="provider-option-check">✓</span>
+                    </button>
+                </div>
+            </div>
+            <div class="model-selector">
+                <button class="model-button" onclick="toggleModelDropdown()" id="model-button">
+                    <span id="model-text">Loading...</span>
+                    <svg width="12" height="12" viewBox="0 0 12 12">
+                        <path d="M2 4 L6 8 L10 4" stroke="#888" fill="none" stroke-width="1" />
+                    </svg>
+                </button>
+                <div class="model-dropdown" id="model-dropdown">
+                    <!-- Models will be populated dynamically -->
+                </div>
+            </div>
+            <div class="terminal-selector">
+                <button class="terminal-button" onclick="toggleTerminalDropdown()" id="terminal-button">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M2 3.5C2 2.67 2.67 2 3.5 2h9c.83 0 1.5.67 1.5 1.5v9c0 .83-.67 1.5-1.5 1.5h-9c-.83 0-1.5-.67-1.5-1.5v-9zM3.5 3c-.28 0-.5.22-.5.5v9c0 .28.22.5.5.5h9c.28 0 .5-.22.5-.5v-9c0-.28-.22-.5-.5-.5h-9zM5 6l2 1.5L5 9V6zm3 2.5h3v1H8v-1z"/>
+                    </svg>
+                    <span id="terminal-count" class="terminal-count">0</span>
+                </button>
+                <div class="terminal-dropdown" id="terminal-dropdown">
+                    <div class="terminal-dropdown-empty" id="terminal-empty">
+                        No active terminals
+                    </div>
+                    <div class="terminal-list" id="terminal-list">
+                        <!-- Terminals will be populated dynamically -->
+                    </div>
+                </div>
+            </div>
+        </div>
+        <button class="clear-button" onclick="clearChat()">Clear</button>
+    </div>
+    <div class="tab-container">
+        {{TAB_HEADER}}
+        {{TAB_CONTENT}}
+    </div>
+    <div id="version-display">v{{VERSION}}</div>
+    <div id="input-container">
+        <div id="input-wrapper">
+            <textarea id="message-input" placeholder="Plan1, search, build anything..." rows="1"></textarea>
+            <button id="send-button" onclick="handleSendButton()" title="Send message" data-state="send">
+                <span id="send-icon">↑</span>
+                <span id="stop-icon" style="display: none;">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/>
+                    </svg>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        {{TAB_CONTROLLER_SCRIPT}}
+        {{TAB_CHAT_SCRIPT}}
+        {{TAB_AGENT_SCRIPT}}
+        {{TAB_SIMULATION_SCRIPT}}
+    </script>
+    <script>{{SCRIPT}}</script>
+</body>
+
+</html>
